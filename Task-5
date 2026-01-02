@@ -1,0 +1,113 @@
+ Install necessary libraries (only if not already installed)
+!pip install imbalanced-learn openpyxl
+
+# Import libraries
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import classification_report, confusion_matrix
+from imblearn.over_sampling import SMOTE
+from google.colab import files # Import files module for direct upload
+import os
+import glob
+
+# Upload dataset
+# Ensure you have 'Credit Card.xlsx' ready to upload
+print("Please upload the 'Credit Card.xlsx' file:")
+uploaded = files.upload()
+
+# Determine the actual file path
+file_path = None
+if uploaded:
+    # Get the first (and likely only) uploaded filename
+    uploaded_file_name = next(iter(uploaded))
+    file_path = f'/content/{uploaded_file_name}'
+    print(f"Successfully processed uploaded file '{uploaded_file_name}'. Reading file...")
+else:
+    # Fallback: if uploaded dict is empty, but a 'Credit Card*.xlsx' file might have been saved.
+    # This handles cases where files.upload() prints 'Saving...' but returns an empty dict.
+    print("Warning: 'files.upload()' returned empty. Checking '/content/' for existing files.")
+    existing_files = glob.glob('/content/Credit Card*.xlsx')
+    if existing_files:
+        # Sort by modification time to get the most recent one
+        existing_files.sort(key=os.path.getmtime, reverse=True)
+        file_path = existing_files[0]
+        print(f"Found '{os.path.basename(file_path)}' in /content/. Using this file.")
+    else:
+        print("No 'Credit Card*.xlsx' file found after upload attempt. Please ensure you upload the correct file.")
+
+if file_path:
+    try:
+        df = pd.read_excel(file_path)
+
+        # Inspect dataset
+        print("\nOriginal Dataset Head:")
+        print(df.head())
+        print("\nOriginal Dataset Info:")
+        print(df.info())
+        print("\nOriginal Class Distribution:")
+        print(df['Class'].value_counts())
+
+        # Check if 'Class' column has more than one unique value
+        if df['Class'].nunique() <= 1:
+            print("\nWarning: 'Class' column has only one unique value. Generating synthetic fraudulent data for demonstration.")
+            # Create synthetic fraudulent data (Class = 1)
+            # This is a placeholder for demonstration purposes. In a real scenario, you'd need actual fraudulent data.
+            num_fraud_samples = 30 # Number of synthetic fraud samples to add
+
+            # Take some samples from the existing data and modify them slightly
+            # to simulate fraudulent transactions. This is a very simplistic approach.
+            synthetic_fraud = df[df['Class'] == 0].sample(num_fraud_samples, random_state=42).copy()
+            synthetic_fraud['Class'] = 1 # Assign them as fraudulent
+
+            # Perturb some features to make them distinct from non-fraudulent
+            # This is highly arbitrary and for demonstration only.
+            for col in synthetic_fraud.columns.drop(['Time', 'Amount', 'Class']):
+                synthetic_fraud[col] = synthetic_fraud[col] * np.random.uniform(0.8, 1.2, size=num_fraud_samples)
+            synthetic_fraud['Amount'] = synthetic_fraud['Amount'] * np.random.uniform(1.5, 3.0, size=num_fraud_samples)
+
+            df = pd.concat([df, synthetic_fraud], ignore_index=True)
+            print("\nDataset after adding synthetic fraudulent samples:")
+            print(df['Class'].value_counts())
+
+        # Separate features and target
+        X = df.drop('Class', axis=1)
+        y = df['Class']
+
+        # Normalize features
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X)
+
+        # Handle class imbalance using SMOTE
+        smote = SMOTE(random_state=42)
+        X_res, y_res = smote.fit_resample(X_scaled, y)
+
+        print("\nClass Distribution after SMOTE:")
+        print(pd.Series(y_res).value_counts())
+
+        # Split into train and test sets
+        X_train, X_test, y_train, y_test = train_test_split(
+            X_res, y_res, test_size=0.2, random_state=42, stratify=y_res
+        )
+
+        # Train Random Forest classifier
+        clf = RandomForestClassifier(n_estimators=100, random_state=42)
+        clf.fit(X_train, y_train)
+
+        # Make predictions
+        y_pred = clf.predict(X_test)
+
+        # Evaluate model
+        print("\nConfusion Matrix:")
+        print(confusion_matrix(y_test, y_pred))
+        print("\nClassification Report:")
+        print(classification_report(y_test, y_pred, digits=4))
+
+    except Exception as e:
+        print(f"Error reading the file at {file_path}: {e}")
+        print("Please ensure the file is a valid Excel format and accessible.")
+else:
+    print("File processing skipped due to no valid file path being identified.")
+
